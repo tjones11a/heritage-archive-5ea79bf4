@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#f5f1ea">
+<title>Family Heritage Archive</title>
+<style>
+  :root {
+    --bg: #f5f1ea;
+    --card: #fcfaf6;
+    --ink: #1d1b18;
+    --muted: #6e675f;
+    --line: #ded7cc;
+    --accent: #7f2f33;
+    --serif: Georgia, "Iowan Old Style", "Times New Roman", serif;
+    --sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; min-height: 100dvh; background: var(--bg); color: var(--ink);
+    font-family: var(--sans); display: grid; place-items: center; padding: 20px;
+  }
+  .card {
+    width: min(430px, 100%); background: var(--card); border: 1px solid var(--line);
+    border-radius: 22px; padding: 30px 26px 26px;
+    box-shadow: 0 18px 46px rgba(28, 22, 16, 0.10);
+  }
+  .seal {
+    width: 48px; height: 48px; border-radius: 50%; background: #efe9de;
+    border: 1px solid var(--line); display: grid; place-items: center;
+    font: 600 1.25rem var(--serif); color: var(--accent); margin-bottom: 14px;
+  }
+  h1 { margin: 0 0 6px; font: 400 1.6rem/1.2 var(--serif); }
+  p.sub { margin: 0 0 20px; font-size: 0.88rem; line-height: 1.5; color: var(--muted); }
+  label.field { display: block; font-size: 0.78rem; font-weight: 600; color: var(--muted); margin-bottom: 6px; }
+  input[type="password"], input[type="text"] {
+    width: 100%; padding: 12px 14px; border-radius: 12px; border: 1px solid #cfc7ba;
+    background: #fff; font: 500 16px var(--sans); color: var(--ink); outline: none;
+  }
+  input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(127, 47, 51, 0.12); }
+  .row {
+    display: flex; justify-content: space-between; align-items: center;
+    margin: 12px 0 18px; font-size: 0.82rem; color: var(--muted);
+  }
+  .row label { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; }
+  button.unlock {
+    width: 100%; border: none; border-radius: 999px; padding: 13px 18px;
+    background: var(--ink); color: #faf7f2; font: 600 0.95rem var(--sans);
+    cursor: pointer; transition: opacity 0.15s;
+  }
+  button.unlock:disabled { opacity: 0.55; cursor: progress; }
+  .msg { margin-top: 13px; font-size: 0.83rem; min-height: 1.2em; color: var(--accent); }
+  .foot { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 0.75rem; color: #8a8278; line-height: 1.45; }
+</style>
+</head>
+<body>
+  <main class="card">
+    <div class="seal">✦</div>
+    <h1>Family Heritage Archive</h1>
+    <p class="sub">Interactive pedigree, radial fan chart, and primary archival manuscripts (historical pre-1916 edition).</p>
+    <form id="unlockForm">
+      <label class="field" for="passInput">Family Passcode</label>
+      <input id="passInput" type="password" autocomplete="current-password" placeholder="Enter family passcode…" required>
+      <div class="row">
+        <label><input id="rememberChk" type="checkbox" checked> Remember on this device</label>
+        <label><input id="showChk" type="checkbox"> Show</label>
+      </div>
+      <button class="unlock" id="unlockBtn" type="submit">Unlock Archive</button>
+      <div class="msg" id="statusMsg" role="status"></div>
+    </form>
+    <div class="foot">End-to-end encrypted with AES-256-GCM (PBKDF2-SHA256). Decrypted locally in your browser; passcode is never sent to any server.</div>
+  </main>
+
+<script>
+const INLINE_B64 = null;
+const VAULT_URL = "./vault.enc?v=b4c36211a8";
+const STORAGE_KEY = "fha_pass_v1";
+const PBKDF2_ITERS = 600000;
+
+(() => {
+  const form = document.getElementById("unlockForm");
+  const passInput = document.getElementById("passInput");
+  const rememberChk = document.getElementById("rememberChk");
+  const showChk = document.getElementById("showChk");
+  const btn = document.getElementById("unlockBtn");
+  const msg = document.getElementById("statusMsg");
+  let cachedBytesPromise = null;
+
+  showChk.addEventListener("change", () => {
+    passInput.type = showChk.checked ? "text" : "password";
+  });
+
+  function getVaultBytes() {
+    if (!cachedBytesPromise) {
+      if (INLINE_B64) {
+        cachedBytesPromise = Promise.resolve().then(() => {
+          const bin = atob(INLINE_B64);
+          const arr = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+          return arr;
+        });
+      } else {
+        cachedBytesPromise = fetch(VAULT_URL, { cache: "no-cache" }).then(r => {
+          if (!r.ok) throw new Error("Could not download encrypted archive (" + r.status + ")");
+          return r.arrayBuffer().then(ab => new Uint8Array(ab));
+        });
+      }
+    }
+    return cachedBytesPromise;
+  }
+
+  async function gunzipText(u8) {
+    if (typeof DecompressionStream === "undefined") {
+      throw new Error("Please open in Safari 16.4+, Chrome, Edge, or Firefox.");
+    }
+    const ds = new DecompressionStream("gzip");
+    const stream = new Blob([u8]).stream().pipeThrough(ds);
+    return await new Response(stream).text();
+  }
+
+  async function unlockWithPasscode(passcode, fromAuto) {
+    const clean = (passcode || "").trim();
+    if (!clean) return;
+    btn.disabled = true;
+    msg.style.color = "#6e675f";
+    msg.textContent = "Decrypting archive…";
+    try {
+      const blob = await getVaultBytes();
+      const enc = new TextEncoder();
+      const magic = blob.slice(0, 5);
+      const magicStr = new TextDecoder().decode(magic);
+      if (magicStr !== "FHAV1") throw new Error("Unsupported archive format.");
+      const salt = blob.slice(5, 21);
+      const iv = blob.slice(21, 33);
+      const ct = blob.slice(33);
+
+      const baseKey = await crypto.subtle.importKey("raw", enc.encode(clean), "PBKDF2", false, ["deriveKey"]);
+      const aesKey = await crypto.subtle.deriveKey(
+        { name: "PBKDF2", salt, iterations: PBKDF2_ITERS, hash: "SHA-256" },
+        baseKey,
+        { name: "AES-GCM", length: 256 },
+        false,
+        ["decrypt"]
+      );
+      const plainBuf = await crypto.subtle.decrypt({ name: "AES-GCM", iv, additionalData: magic }, aesKey, ct);
+      const htmlText = await gunzipText(new Uint8Array(plainBuf));
+
+      try {
+        if (rememberChk.checked || fromAuto) localStorage.setItem(STORAGE_KEY, clean);
+        else localStorage.removeItem(STORAGE_KEY);
+      } catch (_) {}
+
+      if (location.hash) {
+        try { history.replaceState(null, "", location.pathname + location.search); } catch (_) {}
+      }
+
+      document.open();
+      document.write(htmlText);
+      document.close();
+    } catch (err) {
+      btn.disabled = false;
+      if (fromAuto) {
+        try { localStorage.removeItem(STORAGE_KEY); } catch (_) {}
+      }
+      msg.style.color = "#9a3036";
+      msg.textContent = err && err.name === "OperationError"
+        ? "Incorrect passcode — please check and try again."
+        : (err.message || "Incorrect passcode.");
+    }
+  }
+
+  form.addEventListener("submit", e => {
+    e.preventDefault();
+    unlockWithPasscode(passInput.value, false);
+  });
+
+  // 1) Support 1-tap fragment `#k=<passcode>` (never sent over HTTP!)
+  const hash = location.hash || "";
+  const m = hash.match(/(?:^#|&)(?:k|key)=([^&]+)/);
+  if (m) {
+    const k = decodeURIComponent(m[1]);
+    try { history.replaceState(null, "", location.pathname + location.search); } catch (_) {}
+    passInput.value = k;
+    unlockWithPasscode(k, true);
+    return;
+  }
+
+  // 2) Auto-unlock if previously remembered on this device
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (saved) {
+      passInput.value = saved;
+      unlockWithPasscode(saved, true);
+      return;
+    }
+  } catch (_) {}
+
+  // Pre-warm encrypted bytes in background while user types passcode!
+  getVaultBytes().catch(() => {});
+})();
+</script>
+</body>
+</html>
